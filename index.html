@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Samen plannen</title>
+<style>
+:root{color-scheme:light;--green:#204838;--ink:#203b30;--muted:#506559;--line:#e4e6d9;--cream:#f5f2e9;--paper:#fffdf7;--sage:#e5edde;font-family:system-ui,sans-serif;color:var(--ink);background:var(--cream)}
+*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button{cursor:pointer}button,input,select{border:1px solid var(--line);border-radius:11px;padding:.65rem .85rem;color:inherit;background:var(--paper)}button:hover{background:var(--sage)}:focus-visible{outline:3px solid #769361;outline-offset:3px}button.primary{background:var(--green);color:white;border-color:transparent;font-weight:650}button.primary:hover{background:#35644f}button:disabled{opacity:.55;cursor:wait}
+header{border-bottom:1px solid var(--line);background:var(--paper)}.bar,main{max-width:1180px;margin:auto;padding-inline:clamp(16px,4vw,48px)}.bar{min-height:70px;display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{display:flex;align-items:center;gap:11px;font-weight:750}.mark{display:grid;place-items:center;background:var(--green);color:white;width:37px;height:37px;border-radius:12px}
+main{padding-block:26px 45px}.hero{background:var(--green);color:white;border-radius:24px;padding:clamp(22px,5vw,46px);margin-bottom:23px;display:flex;align-items:end;justify-content:space-between;gap:20px;background-image:radial-gradient(ellipse at 92% 120%,#49735a,transparent 58%)}h1,h2{font-family:Georgia,serif;font-weight:500;margin:0}h1{font-size:clamp(2.2rem,6vw,4rem);line-height:1.04}h2{font-size:1.65rem}.hero p{margin:12px 0 0;color:#e4eee2}.hero button{flex:none}.layout{display:grid;grid-template-columns: minmax(0,1.45fr) minmax(300px,1fr);gap:20px;align-items:start}.panel{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:clamp(15px,3vw,26px);box-shadow:0 6px 20px #424b3210}.panelhead,.monthnav,.filters{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.monthnav button{padding:.35rem .7rem}.filters{margin:17px 0;justify-content:flex-start}.filters select{max-width:100%}.grid,.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.week{margin:17px 0 5px;color:var(--muted);font-size:.875rem}.day{position:relative;padding:.4rem 0;min-height:41px;border-color:transparent}.day[aria-pressed=true]{background:var(--green);color:white}.day[aria-current=date]:not([aria-pressed=true]){border-color:#6b8c5a}.dot{display:block;width:5px;height:5px;margin:3px auto 0;border-radius:50%;background:currentColor}#datescope{margin:14px 0 0}.task{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:9px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.task input{accent-color:var(--green);width:20px;height:20px;margin:0}.task button{padding:.4rem .55rem}.task strong,.task small{display:block;overflow-wrap:anywhere}.task small,.muted{color:var(--muted)}.task.done strong{text-decoration:line-through}.empty{padding:26px 12px;text-align:center;background:var(--cream);border-radius:14px;color:var(--muted)}#notice{min-height:1.25em;margin:12px 0 0;color:var(--muted);font-size:.9rem}
+dialog{border:1px solid var(--line);border-radius:20px;background:var(--paper);color:var(--ink);width:min(440px,calc(100% - 28px));padding:24px}dialog::backdrop{background:#122c22a0}label{display:grid;gap:5px;margin-top:14px;font-weight:650}label input{width:100%;font-weight:400}.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;flex-wrap:wrap}.error{color:#8c392b}
+@media(max-width:730px){.layout{grid-template-columns:1fr}.hero{align-items:flex-start;flex-direction:column}.panel{padding:16px}}
+</style>
+</head>
+<body>
+<header><div class="bar"><div class="brand"><span class="mark" aria-hidden="true">✓</span>Samen plannen</div><button id="today" type="button">Vandaag</button></div></header>
+<main>
+<section class="hero"><div><h1>Onze planning</h1><p>Wie doet wat en wanneer?</p></div><button id="add" type="button">＋ Nieuwe taak</button></section>
+<div class="layout">
+<section class="panel" aria-labelledby="taskheading">
+<div class="panelhead"><h2 id="taskheading">Taken</h2><span id="count" class="muted"></span></div>
+<div class="filters">
+<select id="status" aria-label="Filter op status"><option value="all">Alle statussen</option><option value="open">Open</option><option value="done">Afgerond</option></select>
+<select id="person" aria-label="Filter op naam"><option value="">Iedereen</option></select>
+<button id="datescope" type="button" hidden>Alle datums</button>
+</div>
+<div id="tasks"></div>
+<p id="notice" role="status"></p>
+</section>
+<section class="panel" aria-labelledby="month">
+<div class="panelhead"><h2 id="month"></h2><div class="monthnav"><button id="prev" type="button" aria-label="Vorige maand">‹</button><button id="next" type="button" aria-label="Volgende maand">›</button></div></div>
+<div class="week" aria-hidden="true"><span>ma</span><span>di</span><span>wo</span><span>do</span><span>vr</span><span>za</span><span>zo</span></div>
+<div id="calendar" class="grid"></div>
+<p class="muted">Kies een dag om de taken te bekijken.</p>
+</section>
+</div>
+</main>
+<dialog id="editor" aria-labelledby="editheading"><form id="form">
+<h2 id="editheading">Nieuwe taak</h2>
+<label>Wat ga je doen?<input id="title" required maxlength="160" placeholder="Bijv. boodschappen doen"></label>
+<label>Wie doet het?<input id="name" required maxlength="60" autocomplete="off" placeholder="Naam"></label>
+<label>Wanneer?<input id="date" type="date" required min="1900-01-01" max="9999-12-31"></label>
+<p id="formerror" class="error" role="alert" hidden></p>
+<div class="actions"><button id="cancel" type="button">Annuleren</button><button class="primary" type="submit">Opslaan</button></div>
+</form></dialog>
+<dialog id="deleteDialog" aria-labelledby="deleteHeading"><h2 id="deleteHeading">Taak verwijderen?</h2><p id="deleteText"></p><form method="dialog" class="actions"><button value="cancel" autofocus>Annuleren</button><button class="primary" value="delete">Verwijderen</button></form></dialog>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const storageKey = 'samen-plannen-taken-v1';
+const toDate = value => new Date(value + 'T12:00:00');
+const today = () => {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+};
+const longDate = new Intl.DateTimeFormat('nl-NL', {dateStyle:'full'});
+const shortDate = new Intl.DateTimeFormat('nl-NL', {day:'numeric', month:'short', year:'numeric'});
+const monthFormat = new Intl.DateTimeFormat('nl-NL', {month:'long', year:'numeric'});
+let tasks = [];
+let selected = '';
+let month = toDate(today());
+let editing = null;
+let deleting = null;
+
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
+    if (!Array.isArray(saved)) throw new Error('Ongeldige takenlijst');
+    tasks = saved;
+  } catch {
+    el('notice').textContent = 'De opgeslagen taken konden niet worden geladen.';
+  }
+}
+function save(next, message, alert = el('notice')) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(next));
+  } catch {
+    alert.hidden = false;
+    alert.textContent = 'Opslaan lukt niet. Controleer of je browser opslag toestaat.';
+    render();
+    return false;
+  }
+  tasks = next;
+  el('notice').textContent = message;
+  render();
+  return true;
+}
+function button(text, label, action) {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.textContent = text;
+  node.setAttribute('aria-label', label);
+  node.onclick = action;
+  return node;
+}
+function renderCalendar() {
+  el('month').textContent = monthFormat.format(month);
+  const year = month.getFullYear();
+  const index = month.getMonth();
+  const offset = (new Date(year, index, 1).getDay() + 6) % 7;
+  const days = new Date(year, index + 1, 0).getDate();
+  const grid = el('calendar');
+  grid.replaceChildren();
+  for (let i = 0; i < offset; i++) grid.append(document.createElement('span'));
+  for (let day = 1; day <= days; day++) {
+    const date = String(year).padStart(4,'0') + '-' + String(index + 1).padStart(2,'0') + '-' + String(day).padStart(2,'0');
+    const count = tasks.filter(task => task.date === date).length;
+    const label = longDate.format(toDate(date)) + (count ? ', ' + count + (count === 1 ? ' taak' : ' taken') : '');
+    const node = button(day, label, () => {
+      selected = selected === date ? '' : date;
+      render();
+      grid.querySelector('[data-date="' + date + '"]').focus();
+    });
+    node.className = 'day';
+    node.dataset.date = date;
+    node.setAttribute('aria-pressed', String(date === selected));
+    if (date === today()) node.setAttribute('aria-current','date');
+    if (count) {
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.setAttribute('aria-hidden','true');
+      node.append(dot);
+    }
+    grid.append(node);
+  }
+  el('prev').disabled = year === 1900 && index === 0;
+  el('next').disabled = year === 9999 && index === 11;
+}
+function render() {
+  const person = el('person');
+  const currentPerson = person.value;
+  const names = [...new Set(tasks.map(task => task.name))].sort((a,b) => a.localeCompare(b,'nl'));
+  person.replaceChildren(new Option('Iedereen',''), ...names.map(name => new Option(name,name)));
+  if (names.includes(currentPerson)) person.value = currentPerson;
+  const status = el('status').value;
+  const filtered = tasks.filter(task =>
+    (!selected || task.date === selected) &&
+    (!person.value || task.name === person.value) &&
+    (status === 'all' || task.done === (status === 'done'))
+  ).sort((a,b) => a.date.localeCompare(b.date) || Number(a.done) - Number(b.done));
+  el('taskheading').textContent = selected ? longDate.format(toDate(selected)) : 'Taken';
+  el('datescope').hidden = !selected;
+  el('count').textContent = filtered.length + (filtered.length === 1 ? ' taak' : ' taken');
+  const list = el('tasks');
+  list.replaceChildren();
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = tasks.length ? 'Geen taken gevonden.' : 'Nog geen taken. Voeg je eerste taak toe.';
+    list.append(empty);
+  }
+  for (const task of filtered) {
+    const row = document.createElement('article');
+    row.className = 'task' + (task.done ? ' done' : '');
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = task.done;
+    check.setAttribute('aria-label', task.title + ' afgerond');
+    check.onchange = () => {
+      const done = check.checked;
+      save(tasks.map(item => item.id === task.id ? {...item,done} : item), done ? 'Taak afgevinkt.' : 'Taak weer open.');
+      (document.getElementById('task-' + task.id) || el('status')).focus();
+    };
+    check.id = 'task-' + task.id;
+    const details = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = task.title;
+    const meta = document.createElement('small');
+    meta.textContent = task.name + ' · ' + shortDate.format(toDate(task.date));
+    details.append(title,meta);
+    row.append(check,details,button('✎','Bewerk ' + task.title,() => openEditor(task)),button('×','Verwijder ' + task.title,() => {
+      deleting = task.id;
+      el('deleteText').textContent = task.title;
+      el('deleteDialog').returnValue = '';
+      el('deleteDialog').showModal();
+    }));
+    list.append(row);
+  }
+  renderCalendar();
+}
+function openEditor(task) {
+  editing = task ? task.id : null;
+  el('editheading').textContent = task ? 'Taak bewerken' : 'Nieuwe taak';
+  el('title').value = task ? task.title : '';
+  el('name').value = task ? task.name : '';
+  el('date').value = task ? task.date : selected || today();
+  el('formerror').hidden = true;
+  el('editor').showModal();
+  el('title').focus();
+}
+el('add').onclick = () => openEditor();
+el('cancel').onclick = () => el('editor').close();
+el('form').onsubmit = event => {
+  event.preventDefault();
+  const title = el('title').value.trim();
+  const name = el('name').value.trim();
+  const date = el('date').value;
+  if (!title || !name) {
+    el('formerror').hidden = false;
+    el('formerror').textContent = 'Vul een taak en een naam in.';
+    el(title ? 'name' : 'title').focus();
+    return;
+  }
+  const task = {id:editing || (crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)),title,name,date,done:tasks.find(item => item.id === editing)?.done || false};
+  const next = editing ? tasks.map(item => item.id === editing ? task : item) : [...tasks,task];
+  if (!save(next, editing ? 'Taak bijgewerkt.' : 'Taak toegevoegd.', el('formerror'))) return;
+  month = toDate(date);
+  if (selected) selected = date;
+  if (el('person').value && el('person').value !== name) el('person').value = '';
+  el('status').value = 'all';
+  el('editor').close();
+  render();
+  document.getElementById('task-' + task.id).focus();
+};
+el('deleteDialog').onclose = () => {
+  if (el('deleteDialog').returnValue === 'delete') {
+    save(tasks.filter(item => item.id !== deleting), 'Taak verwijderd.');
+    el('add').focus();
+  }
+};
+el('today').onclick = () => {selected = today();month = toDate(selected);render();};
+el('datescope').onclick = () => {selected = '';render();el('status').focus();};
+el('status').onchange = render;
+el('person').onchange = render;
+for (const [id, delta] of [['prev',-1],['next',1]]) {
+  el(id).onclick = () => {month = new Date(month.getFullYear(),month.getMonth() + delta,1);render();};
+}
+window.addEventListener('storage', event => {if (event.key === storageKey || event.key === null) {load();render();}});
+load();
+render();
+</script>
+</body>
+</html>
