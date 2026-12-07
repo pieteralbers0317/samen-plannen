@@ -14,8 +14,8 @@ dialog{border:1px solid var(--line);border-radius:20px;background:var(--paper);c
 </style>
 </head>
 <body>
-<header><div class="bar"><div class="brand"><span class="mark" aria-hidden="true">✓</span>Samen plannen</div><button id="today" type="button">Vandaag</button></div></header>
-<main>
+<header><div class="bar"><div class="brand"><span class="mark" aria-hidden="true">✓</span>Samen plannen</div><nav class="site-nav" aria-label="Hoofdnavigatie"><a href="#agenda">Agenda</a><a href="#bestanden">📁 Mijn bestanden</a><a href="#portfolio">◆ Mijn portfolio</a></nav><button id="today" type="button">Vandaag</button></div></header>
+<main id="agenda">
 <section class="hero"><div><h1>Onze planning</h1><p>Wie doet wat en wanneer?</p></div><button id="add" type="button">＋ Nieuwe taak</button></section>
 <div class="layout">
 <section class="panel" aria-labelledby="taskheading">
@@ -230,6 +230,683 @@ for (const [id, delta] of [['prev',-1],['next',1]]) {
 window.addEventListener('storage', event => {if (event.key === storageKey || event.key === null) {load();render();}});
 load();
 render();
+</script>
+<style>
+[hidden]{display:none!important}.site-nav,.tools,.crumb,.chips,.row-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.bar{flex-wrap:wrap;padding-block:10px}.site-nav a,.crumb button,.chips button{color:inherit;text-decoration:none;padding:.55rem .7rem;border-radius:9px}.site-nav a[aria-current=page]{background:var(--sage);font-weight:700}.tools{margin:14px 0}.tools input[type=search]{flex:1;min-width:145px}.tools select{max-width:100%}.vault-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}.vault-head h1{font-size:clamp(2rem,4vw,3rem)}.vault-status{min-height:1.5em;color:var(--muted)}.crumb{margin:12px 0}.drop{padding:16px;border:2px dashed #b6c4aa;border-radius:12px;text-align:center;color:var(--muted);margin:12px 0}.drop.over{background:var(--sage);border-color:var(--green)}.files{display:grid;gap:8px}.files.tiles,.skill-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));display:grid;gap:10px}.file-row,.skill-card,.entry{border:1px solid var(--line);border-radius:13px;padding:12px;background:var(--paper);min-width:0}.file-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.file-row .file-name{flex:1;text-align:left;overflow-wrap:anywhere;min-width:100px}.tiles .file-row{display:grid}.file-meta{font-size:.875rem;color:var(--muted)}.file-icon{font-size:1.2rem}.file-row details{position:relative}.file-row summary{cursor:pointer;padding:7px}.file-row details[open] .row-actions{padding:6px;border:1px solid var(--line);border-radius:10px}.skill-card{border-top:4px solid var(--skill,var(--green))}.main-skills .skill-card{background:var(--sage)}.skill-card h3,.entry h3{margin:0 0 6px;overflow-wrap:anywhere}.skill-card p,.entry p{overflow-wrap:anywhere;white-space:pre-wrap}.entry{margin-top:10px}.heading-gap{margin-top:22px}.vault-dialog{width:min(720px,calc(100% - 24px));max-height:90vh}.vault-dialog textarea{display:block;width:100%;min-height:88px;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:inherit;font:inherit}.vault-dialog fieldset{margin-top:15px;border:1px solid var(--line);border-radius:9px;min-width:0}.vault-dialog fieldset label{display:flex;align-items:center;gap:8px;font-weight:400;overflow-wrap:anywhere}.vault-dialog fieldset input{width:auto}.vault-dialog select{width:100%}.editor-toolbar{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}.editor-toolbar button{padding:.35rem .6rem}.rich{overflow-wrap:anywhere}.rich p{white-space:pre-wrap}.evidence button{margin:4px}.preview img,.preview video{max-width:100%;max-height:60vh}.preview iframe{width:100%;height:55vh;border:1px solid var(--line)}.preview pre{white-space:pre-wrap;overflow-wrap:anywhere}.subtext{font-size:.9rem;color:var(--muted)}
+</style>
+<main id="vault" hidden>
+  <div class="vault-head"><h1 id="vault-title"></h1><button id="vault-lock" type="button" hidden>Vergrendelen</button></div>
+  <p id="vault-status" class="vault-status" role="status"></p>
+  <section id="vault-gate" class="panel" hidden>
+    <h2>Persoonlijke kluis</h2>
+    <p>Je bestanden en portfolio worden versleuteld bewaard in deze browser. Gebruik dezelfde browser en hetzelfde profiel om ze terug te vinden.</p>
+    <form id="vault-unlock">
+      <label>Wachtwoord<input name="password" type="password" required></label>
+      <label id="vault-repeat">Herhaal wachtwoord<input name="repeat" type="password"></label>
+      <p id="vault-help" class="subtext"></p>
+      <button class="primary" id="vault-submit" type="submit">Ontgrendelen</button>
+    </form>
+  </section>
+  <section id="vault-content" class="panel" hidden></section>
+</main>
+<dialog id="vault-dialog" class="vault-dialog" aria-labelledby="vault-dialog-title"></dialog>
+<script>
+(() => {
+  'use strict';
+  const by = id => document.getElementById(id);
+  const content = by('vault-content');
+  const dialog = by('vault-dialog');
+  const encode = new TextEncoder();
+  const decode = new TextDecoder();
+  const mainSkills = [
+    {id:'ai', name:'AI-ontwikkeling', color:'#436b53', icon:'✦', description:''},
+    {id:'duurzaamheid', name:'Duurzaamheid', color:'#637641', icon:'🌱', description:''},
+    {id:'professioneel', name:'Professionele vaardigheden', color:'#526b68', icon:'◆', description:''}
+  ];
+  const icons = ['✦','🌱','◆','💡','🎯','📚','🤝','🛠'];
+  const formatter = new Intl.DateTimeFormat('nl-NL',{dateStyle:'medium'});
+  let db, key, revision, data, previewUrl;
+  let busy = false, folder = '', fileSearch = '', sort = 'name', grid = false;
+  let portfolioSearch = '', skillFilter = '';
+  const tab = () => location.hash.slice(1).split('/')[0];
+  const skillRoute = () => location.hash.slice(1).split('/')[1] || '';
+  const skillList = () => [...mainSkills,...data.skills];
+  const fileList = () => data.nodes.filter(item => item.kind === 'file');
+  const lookup = id => data.nodes.find(item => item.id === id);
+  const clone = () => structuredClone(data);
+  const uid = () => crypto.randomUUID();
+  const stamp = () => Date.now();
+  const emptyData = () => ({nodes:[],skills:[],entries:[]});
+
+  function node(tag, text, props = {}) {
+    const element = document.createElement(tag);
+    if (text !== null) element.textContent = text;
+    Object.assign(element,props);
+    return element;
+  }
+  function btn(text, action, className = '') {
+    return node('button',text,{type:'button',onclick:action,className});
+  }
+  function field(text, input) {
+    const label = node('label',text);
+    label.append(input);
+    return label;
+  }
+  function select(options, value, label) {
+    const control = node('select',null);
+    control.setAttribute('aria-label',label);
+    for (const [id, name] of options) control.add(new Option(name,id));
+    control.value = value;
+    return control;
+  }
+  function status(message) { by('vault-status').textContent = message; }
+  async function run(action) {
+    if (busy) return;
+    busy = true;
+    try { await action(); }
+    catch (error) {
+      const message = error?.name === 'QuotaExceededError' ? 'De opslag van deze browser is vol.' : error?.message || 'Er ging iets mis.';
+      status(message);
+      const feedback = dialog.querySelector('[role=alert]');
+      if (dialog.open && feedback) feedback.textContent = message;
+    } finally { busy = false; }
+  }
+  function openDb() {
+    return new Promise((resolve,reject) => {
+      const request = indexedDB.open('samen-plannen-prive',1);
+      request.onupgradeneeded = () => request.result.createObjectStore('vault');
+      request.onerror = () => reject(new Error('De browseropslag kon niet worden geopend.'));
+      request.onsuccess = () => resolve(request.result);
+    });
+  }
+  function read(id) {
+    return new Promise((resolve,reject) => {
+      const request = db.transaction('vault').objectStore('vault').get(id);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+  async function derive(password,salt) {
+    const input = await crypto.subtle.importKey('raw',encode.encode(password),'PBKDF2',false,['deriveKey']);
+    return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},input,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  }
+  async function seal(value,id) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    return {iv,bytes:await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encode.encode(id)},key,value)};
+  }
+  function unseal(value,id) {
+    return crypto.subtle.decrypt({name:'AES-GCM',iv:value.iv,additionalData:encode.encode(id)},key,value.bytes);
+  }
+  async function commit(next, additions = [], removals = [], salt) {
+    const state = {...await seal(encode.encode(JSON.stringify(next)),'state'),revision:uid()};
+    await new Promise((resolve,reject) => {
+      const transaction = db.transaction('vault','readwrite');
+      const store = transaction.objectStore('vault');
+      let conflict = false;
+      transaction.oncomplete = resolve;
+      transaction.onabort = () => reject(conflict ? new Error('De kluis is in een ander tabblad gewijzigd. Vergrendel en ontgrendel de kluis om verder te gaan.') : transaction.error);
+      const current = store.get('state');
+      current.onsuccess = () => {
+        if (current.result?.revision !== revision) {
+          conflict = true;
+          transaction.abort();
+          return;
+        }
+        for (const [id,value] of additions) store.put(value,id);
+        for (const id of removals) store.delete(id);
+        if (salt) store.put(salt,'salt');
+        store.put(state,'state');
+      };
+    });
+    revision = state.revision;
+    data = next;
+  }
+  function renderRoute() {
+    const route = tab();
+    const isVault = route === 'bestanden' || route === 'portfolio';
+    by('agenda').hidden = isVault;
+    by('today').hidden = isVault;
+    by('vault').hidden = !isVault;
+    for (const link of document.querySelectorAll('.site-nav a')) {
+      if (link.hash.slice(1) === (isVault ? route : 'agenda')) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    if (!isVault) return;
+    by('vault-title').textContent = route === 'bestanden' ? 'Mijn bestanden' : 'Mijn portfolio';
+    by('vault-lock').hidden = !key;
+    by('vault-gate').hidden = Boolean(key) || !db;
+    content.hidden = !key;
+    if (key) (route === 'bestanden' ? renderFiles : renderPortfolio)();
+  }
+  async function init() {
+    db = await openDb();
+    const existing = await read('state');
+    const form = by('vault-unlock');
+    form.elements.password.autocomplete = existing ? 'current-password' : 'new-password';
+    form.elements.password.minLength = existing ? 1 : 12;
+    form.elements.repeat.required = !existing;
+    form.elements.repeat.autocomplete = 'new-password';
+    by('vault-repeat').hidden = Boolean(existing);
+    by('vault-submit').textContent = existing ? 'Ontgrendelen' : 'Kluis aanmaken';
+    by('vault-help').textContent = existing ? '' : 'Kies minimaal 12 tekens en bewaar je wachtwoord. Het kan niet worden hersteld.';
+    renderRoute();
+  }
+  by('vault-unlock').onsubmit = event => {
+    event.preventDefault();
+    run(async () => {
+      const form = event.target;
+      const submit = by('vault-submit');
+      submit.disabled = true;
+      status('Kluis openen…');
+      try {
+        const saved = await read('state');
+        if (!saved && form.elements.password.value !== form.elements.repeat.value) throw new Error('De wachtwoorden komen niet overeen.');
+        const salt = saved ? await read('salt') : crypto.getRandomValues(new Uint8Array(16));
+        key = await derive(form.elements.password.value,salt);
+        if (saved) {
+          try { data = JSON.parse(decode.decode(await unseal(saved,'state'))); }
+          catch { throw new Error('Het wachtwoord klopt niet of de kluis kon niet worden gelezen.'); }
+          revision = saved.revision;
+        } else {
+          await commit(emptyData(),[],[],salt);
+          navigator.storage?.persist?.().catch(() => {});
+        }
+        form.reset();
+        status('');
+        renderRoute();
+      } catch (error) { key = undefined; throw error; }
+      finally { submit.disabled = false; }
+    });
+  };
+  by('vault-lock').onclick = () => run(async () => {
+    key = data = revision = undefined;
+    folder = fileSearch = portfolioSearch = skillFilter = '';
+    if (dialog.open) dialog.close();
+    content.replaceChildren();
+    await init();
+    status('Kluis vergrendeld.');
+  });
+  window.addEventListener('hashchange',() => {
+    if (dialog.open) dialog.close();
+    renderRoute();
+  });
+  dialog.addEventListener('close',() => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = undefined;
+    dialog.replaceChildren();
+  });
+  function modal(title) {
+    const form = node('form',null);
+    form.append(node('h2',title,{id:'vault-dialog-title'}));
+    dialog.replaceChildren(form);
+    dialog.showModal();
+    return form;
+  }
+  function finish(form, label, action) {
+    const actions = node('div',null,{className:'actions'});
+    const feedback = node('p',null,{className:'error'});
+    feedback.setAttribute('role','alert');
+    actions.append(btn(action ? 'Annuleren' : 'Sluiten',() => dialog.close()));
+    if (action) {
+      const submit = node('button',label,{type:'submit',className:'primary'});
+      actions.append(submit);
+      form.onsubmit = event => {
+        event.preventDefault();
+        run(async () => {
+          submit.disabled = true;
+          feedback.textContent = '';
+          try { await action(); dialog.close(); renderRoute(); }
+          finally { submit.disabled = false; }
+        });
+      };
+    } else form.onsubmit = event => event.preventDefault();
+    form.append(feedback,actions);
+  }
+  function path(id) {
+    const chain = [];
+    for (let item = lookup(id); item; item = lookup(item.parent)) chain.unshift(item);
+    return chain;
+  }
+  function fileIcon(item) {
+    if (item.kind === 'folder') return '📁';
+    const type = item.type || '';
+    if (type.startsWith('image/')) return '🖼';
+    if (type.startsWith('audio/')) return '🎵';
+    if (type.startsWith('video/')) return '🎬';
+    if (/pdf/i.test(type) || /\.pdf$/i.test(item.name)) return '📕';
+    if (/sheet|excel|csv/i.test(type) || /\.(xlsx?|csv)$/i.test(item.name)) return '📊';
+    if (/\.(zip|7z|rar)$/i.test(item.name)) return '🗜';
+    return '📄';
+  }
+  const bytes = size => size < 1024 ? size + ' B' : size < 1048576 ? (size/1024).toFixed(1) + ' KB' : (size/1048576).toFixed(1) + ' MB';
+  const typeLabel = item => item.kind === 'folder' ? 'Map' : (item.name.includes('.') ? item.name.split('.').pop().toUpperCase() : item.type || 'Bestand');
+  const matches = (value,query) => value.toLocaleLowerCase('nl').includes(query.trim().toLocaleLowerCase('nl'));
+  function displayFiles(target) {
+    let list = data.nodes.filter(item => fileSearch.trim() ? matches(item.name,fileSearch) : item.parent === folder);
+    const compare = {
+      name:(a,b) => a.name.localeCompare(b.name,'nl',{numeric:true}),
+      type:(a,b) => typeLabel(a).localeCompare(typeLabel(b),'nl'),
+      size:(a,b) => (a.size || 0) - (b.size || 0),
+      updated:(a,b) => b.updated - a.updated
+    };
+    list.sort((a,b) => Number(a.kind === 'file') - Number(b.kind === 'file') || compare[sort](a,b) || compare.name(a,b));
+    target.classList.toggle('tiles',grid);
+    target.replaceChildren();
+    if (!list.length) target.append(node('p',fileSearch ? 'Geen bestanden of mappen gevonden.' : 'Deze map is leeg.',{className:'empty'}));
+    for (const item of list) {
+      const isFolder = item.kind === 'folder';
+      const row = node('article',null,{className:'file-row'});
+      const icon = node('span',fileIcon(item),{className:'file-icon'});
+      icon.setAttribute('aria-hidden','true');
+      const open = btn(item.name,isFolder ? () => jumpFolder(item.id) : () => preview(item),'file-name');
+      const meta = [typeLabel(item),isFolder ? '' : bytes(item.size),formatter.format(item.updated)];
+      if (fileSearch.trim()) meta.push(path(item.parent).map(part => part.name).join(' / ') || 'Mijn bestanden');
+      const menu = node('details',null);
+      const summary = node('summary','Acties');
+      summary.setAttribute('aria-label','Acties voor '+item.name);
+      const actions = node('div',null,{className:'row-actions'});
+      if (!isFolder) actions.append(btn('Downloaden',() => download(item)),btn('Koppelen aan portfolio',() => linkFile(item)));
+      actions.append(btn('Hernoemen',() => editNode(item)),btn('Verplaatsen',() => moveNode(item)),btn('Verwijderen',() => deleteNode(item)));
+      menu.append(summary,actions);
+      row.append(icon,open,node('span',meta.filter(Boolean).join(' · '),{className:'file-meta'}),menu);
+      target.append(row);
+    }
+  }
+  function jumpFolder(id) { folder = id; fileSearch = ''; renderFiles(); }
+  function renderFiles() {
+    if (folder && !lookup(folder)) folder = '';
+    const toolbar = node('div',null,{className:'tools'});
+    const list = node('div',null,{className:'files'});
+    const search = node('input',null,{type:'search',placeholder:'Zoeken op naam',value:fileSearch});
+    search.setAttribute('aria-label','Zoeken op bestandsnaam');
+    search.oninput = () => {fileSearch=search.value;displayFiles(list);};
+    const sortBy = select([['name','Naam'],['type','Bestandstype'],['size','Grootte'],['updated','Wijzigingsdatum']],sort,'Sorteren op');
+    sortBy.onchange = () => {sort=sortBy.value;displayFiles(list);};
+    const layout = btn(grid ? 'Lijstweergave' : 'Rasterweergave',() => {
+      grid=!grid;
+      layout.textContent=grid ? 'Lijstweergave' : 'Rasterweergave';
+      displayFiles(list);
+    });
+    const picker = node('input',null,{type:'file',multiple:true,hidden:true});
+    picker.onchange = () => upload([...picker.files]);
+    toolbar.append(search,sortBy,layout,btn('Nieuwe map',() => editNode()),btn('Uploaden',() => picker.click(),'primary'),picker);
+    const crumbs = node('nav',null,{className:'crumb'});
+    crumbs.setAttribute('aria-label','Mappad');
+    const chain = [{id:'',name:'Mijn bestanden'},...path(folder)];
+    for (const [index,part] of chain.entries()) {
+      if (index) crumbs.append(node('span','/'));
+      if (index === chain.length-1) {
+        const current = node('strong',part.name);
+        current.setAttribute('aria-current','page');
+        crumbs.append(current);
+      } else crumbs.append(btn(part.name,() => jumpFolder(part.id)));
+    }
+    const drop = node('div','Sleep bestanden hierheen om ze naar deze map te uploaden.',{className:'drop'});
+    drop.ondragover = event => {event.preventDefault();drop.classList.add('over');};
+    drop.ondragleave = () => drop.classList.remove('over');
+    drop.ondrop = event => {
+      event.preventDefault();
+      drop.classList.remove('over');
+      upload([...event.dataTransfer.files]);
+    };
+    content.replaceChildren(toolbar,crumbs,drop,list);
+    displayFiles(list);
+  }
+  function uniqueName(next,name,parent,except = '') {
+    if (!name || /[\/\\\u0000-\u001f]/.test(name) || name === '.' || name === '..') throw new Error('Kies een geldige naam zonder schuine strepen.');
+    if (next.nodes.some(item => item.id !== except && item.parent === parent && item.name.toLocaleLowerCase('nl') === name.toLocaleLowerCase('nl'))) throw new Error('In deze map bestaat al iets met die naam.');
+  }
+  function editNode(item) {
+    const form = modal(item ? 'Naam wijzigen' : 'Nieuwe map');
+    const name = node('input',null,{value:item?.name || '',required:true,maxLength:255});
+    form.append(field('Naam',name));
+    finish(form,'Opslaan',async () => {
+      const next = clone();
+      const parent = item ? item.parent : folder;
+      const value = name.value.trim();
+      uniqueName(next,value,parent,item?.id);
+      if (item) Object.assign(next.nodes.find(entry => entry.id === item.id),{name:value,updated:stamp()});
+      else next.nodes.push({id:uid(),kind:'folder',name:value,parent,updated:stamp()});
+      await commit(next);
+      status(item ? 'Naam gewijzigd.' : 'Map aangemaakt.');
+    });
+  }
+  function folderOptions(excluded = '') {
+    return [['','Mijn bestanden'],...data.nodes.filter(item => item.kind === 'folder' && !path(item.id).some(part => part.id === excluded)).map(item => [item.id,path(item.id).map(part => part.name).join(' / ')]).sort((a,b) => a[1].localeCompare(b[1],'nl'))];
+  }
+  function moveNode(item) {
+    const form = modal('Verplaatsen');
+    const destination = select(folderOptions(item.id),item.parent,'Bestemmingsmap');
+    form.append(node('p',item.name),field('Bestemmingsmap',destination));
+    finish(form,'Verplaatsen',async () => {
+      if (destination.value === item.parent) return;
+      const next = clone();
+      uniqueName(next,item.name,destination.value,item.id);
+      Object.assign(next.nodes.find(entry => entry.id === item.id),{parent:destination.value,updated:stamp()});
+      await commit(next);
+      status('Verplaatst.');
+    });
+  }
+  function deleteNode(item) {
+    const ids = new Set(data.nodes.filter(entry => path(entry.id).some(part => part.id === item.id)).map(entry => entry.id));
+    const links = data.entries.filter(entry => entry.files.some(id => ids.has(id))).length;
+    const form = modal(item.kind === 'folder' ? 'Map definitief verwijderen?' : 'Bestand definitief verwijderen?');
+    form.append(node('p',item.name + (ids.size > 1 ? ' en alle ' + (ids.size-1) + ' onderliggende bestanden en mappen worden verwijderd.' : ' wordt verwijderd.')));
+    if (links) form.append(node('p','Let op: dit verwijdert ook bewijsstukken uit '+links+(links===1?' portfolio-item.':' portfolio-items.'),{className:'error'}));
+    finish(form,'Definitief verwijderen',async () => {
+      const next = clone();
+      next.nodes = next.nodes.filter(entry => !ids.has(entry.id));
+      for (const entry of next.entries) entry.files = entry.files.filter(id => !ids.has(id));
+      await commit(next,[],[...ids]);
+      status('Verwijderd.');
+    });
+  }
+  async function prepareFiles(files,parent,next) {
+    const additions = [];
+    for (const [index,file] of files.entries()) {
+      status('Upload '+(index+1)+' van '+files.length+' · '+file.name);
+      let name = file.name;
+      const dot = name.lastIndexOf('.');
+      const base = dot > 0 ? name.slice(0,dot) : name;
+      const ext = dot > 0 ? name.slice(dot) : '';
+      let number = 2;
+      while (next.nodes.some(item => item.parent === parent && item.name.toLocaleLowerCase('nl') === name.toLocaleLowerCase('nl'))) name = base+' ('+number+++')'+ext;
+      uniqueName(next,name,parent);
+      const id = uid();
+      additions.push([id,await seal(await file.arrayBuffer(),id)]);
+      next.nodes.push({id,kind:'file',parent,name,type:file.type,size:file.size,updated:stamp()});
+    }
+    return additions;
+  }
+  function upload(files) {
+    if (!files.length) return;
+    const destination = folder;
+    run(async () => {
+      const next = clone();
+      const additions = await prepareFiles(files,destination,next);
+      await commit(next,additions);
+      fileSearch = '';
+      renderRoute();
+      status(files.length===1 ? 'Bestand opgeslagen.' : files.length+' bestanden opgeslagen.');
+    });
+  }
+  async function fileBytes(item) {
+    const record = await read(item.id);
+    if (!record) throw new Error('Dit bestand is niet meer beschikbaar.');
+    return unseal(record,item.id);
+  }
+  function saveFile(item,buffer) {
+    const url = URL.createObjectURL(new Blob([buffer],{type:'application/octet-stream'}));
+    const anchor = node('a',null,{href:url,download:item.name});
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url),30000);
+  }
+  function download(item) {
+    run(async () => saveFile(item,await fileBytes(item)));
+  }
+  function preview(item) {
+    run(async () => {
+      status('Bestand openen…');
+      const buffer = await fileBytes(item);
+      const form = modal(item.name);
+      const viewer = node('div',null,{className:'preview'});
+      const mime = item.type;
+      if (/^(image\/(png|jpeg|gif|webp|avif|bmp)|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+|application\/pdf)$/i.test(mime)) {
+        previewUrl = URL.createObjectURL(new Blob([buffer],{type:mime}));
+        if (mime.startsWith('image/')) viewer.append(node('img',null,{src:previewUrl,alt:item.name}));
+        else if (mime.startsWith('audio/') || mime.startsWith('video/')) viewer.append(node(mime.split('/')[0],null,{src:previewUrl,controls:true}));
+        else {
+          const frame = node('iframe',null,{src:previewUrl,title:item.name});
+          frame.setAttribute('sandbox','');
+          viewer.append(frame);
+        }
+      } else if (mime.startsWith('text/') || /\.(txt|csv|md|json|xml|html|log)$/i.test(item.name)) {
+        viewer.append(node('pre',decode.decode(buffer.slice(0,200000))));
+        if (buffer.byteLength>200000) viewer.append(node('p','Download het bestand om de volledige tekst te lezen.'));
+      } else viewer.append(node('p','Download het bestand om het in een geschikte app te openen.'));
+      form.append(viewer,btn('Downloaden',() => saveFile(item,buffer)));
+      finish(form);
+      status('');
+    });
+  }
+  function renderPortfolio() {
+    const current = skillList().find(skill => skill.id === skillRoute());
+    const toolbar = node('div',null,{className:'tools'});
+    const entries = node('div',null);
+    const search = node('input',null,{type:'search',placeholder:'Zoeken in portfolio',value:portfolioSearch});
+    search.setAttribute('aria-label','Zoeken in portfolio');
+    const filter = select([['','Alle skills'],...skillList().map(skill => [skill.id,skill.name])],skillFilter,'Filter op skill');
+    search.oninput = () => {portfolioSearch=search.value;showEntries(entries,current?.id);};
+    filter.onchange = () => {skillFilter=filter.value;showEntries(entries);};
+    toolbar.append(search);
+    if (!current) toolbar.append(filter);
+    toolbar.append(btn('Nieuw portfolio-item',() => editEntry(null,current?.id),'primary'));
+    content.replaceChildren();
+    if (current) {
+      content.append(node('a','Alle skills',{href:'#portfolio'}),node('h2',current.icon+' '+current.name,{className:'heading-gap'}),node('p',current.description),toolbar,entries);
+    } else {
+      const main = node('div',null,{className:'skill-grid main-skills'});
+      const extra = node('div',null,{className:'skill-grid'});
+      main.append(...mainSkills.map(skill => skillCard(skill)));
+      extra.append(...data.skills.map((skill,index) => skillCard(skill,index)));
+      if (!data.skills.length) extra.append(node('p','Nog geen aanvullende skills.',{className:'empty'}));
+      const extraHead = node('div',null,{className:'panelhead heading-gap'});
+      extraHead.append(node('h2','Aanvullende skills'),btn('Skill toevoegen',() => editSkill()));
+      content.append(node('h2','Hoofdskills'),main,extraHead,extra,node('h2','Activiteiten',{className:'heading-gap'}),toolbar,entries);
+    }
+    showEntries(entries,current?.id);
+  }
+  function skillCard(skill,index) {
+    const card = node('article',null,{className:'skill-card'});
+    card.style.setProperty('--skill',skill.color);
+    const title = node('h3',null);
+    title.append(node('a',skill.icon+' '+skill.name,{href:'#portfolio/'+skill.id}));
+    const count = data.entries.filter(entry => entry.skills.includes(skill.id)).length;
+    card.append(title,node('span',count+(count===1?' activiteit':' activiteiten'),{className:'file-meta'}));
+    if (skill.description) card.append(node('p',skill.description));
+    if (index !== undefined) {
+      const actions = node('div',null,{className:'row-actions'});
+      const earlier = btn('Omhoog',() => reorder(index,-1));
+      const later = btn('Omlaag',() => reorder(index,1));
+      earlier.disabled = index===0;
+      later.disabled = index===data.skills.length-1;
+      actions.append(btn('Bewerken',() => editSkill(skill)),btn('Verwijderen',() => removeSkill(skill)),earlier,later);
+      card.append(actions);
+    }
+    return card;
+  }
+  function reorder(index,delta) {
+    run(async () => {
+      const next = clone();
+      const [skill] = next.skills.splice(index,1);
+      next.skills.splice(index+delta,0,skill);
+      await commit(next);
+      renderRoute();
+      status('Volgorde opgeslagen.');
+    });
+  }
+  function editSkill(skill) {
+    const form = modal(skill ? 'Skill bewerken' : 'Skill toevoegen');
+    const name = node('input',null,{value:skill?.name || '',maxLength:90,required:true});
+    const description = node('textarea',null,{value:skill?.description || ''});
+    const color = node('input',null,{type:'color',value:skill?.color || '#436b53'});
+    const icon = select(icons.map(value => [value,value]),skill?.icon || icons[0],'Icoon');
+    form.append(field('Naam',name),field('Beschrijving',description),field('Kleur',color),field('Icoon',icon));
+    finish(form,'Opslaan',async () => {
+      const next = clone();
+      const title = name.value.trim();
+      if (!title) throw new Error('Vul een naam in.');
+      if (skillList().some(item => item.id !== skill?.id && item.name.toLocaleLowerCase('nl') === title.toLocaleLowerCase('nl'))) throw new Error('Er bestaat al een skill met die naam.');
+      const value = {id:skill?.id || uid(),name:title,description:description.value.trim(),color:color.value,icon:icon.value};
+      if (skill) next.skills = next.skills.map(item => item.id === skill.id ? value : item);
+      else next.skills.push(value);
+      await commit(next);
+      status('Skill opgeslagen.');
+    });
+  }
+  function removeSkill(skill) {
+    const sole = data.entries.filter(entry => entry.skills.length===1 && entry.skills[0]===skill.id);
+    const form = modal('Skill verwijderen?');
+    form.append(node('p',sole.length ? 'Koppel '+sole.length+' item(s) eerst aan een andere skill, of verplaats ze hieronder naar een andere skill.' : 'Deze skill verdwijnt uit het portfolio en uit gekoppelde items.'));
+    const replacement = select([['','Kies een skill'],...skillList().filter(item => item.id!==skill.id).map(item => [item.id,item.name])],'','Vervangende skill');
+    if (sole.length) {
+      replacement.required = true;
+      form.append(field('Vervangende skill',replacement));
+    }
+    finish(form,'Verwijderen',async () => {
+      const next = clone();
+      next.skills = next.skills.filter(item => item.id!==skill.id);
+      for (const entry of next.entries) {
+        entry.skills = entry.skills.filter(id => id!==skill.id);
+        if (!entry.skills.length) entry.skills = [replacement.value];
+      }
+      await commit(next);
+      status('Skill verwijderd.');
+    });
+  }
+  const sections = [['actions','Wat ik heb gedaan'],['learning','Wat ik heb geleerd'],['results','Behaalde resultaten'],['reflection','Persoonlijke reflectie']];
+  function richText(value) {
+    const container = node('div',null,{className:'rich'});
+    let group;
+    for (const line of value.split('\n')) {
+      const isBullet = line.startsWith('- ');
+      if (!isBullet) group = undefined;
+      if (!line.trim()) continue;
+      const isHeading = line.startsWith('## ');
+      if (isBullet && !group) {
+        group = node('ul',null);
+        container.append(group);
+      }
+      const block = node(isBullet ? 'li' : isHeading ? 'h4' : 'p',null);
+      const text = isBullet ? line.slice(2) : isHeading ? line.slice(3) : line;
+      for (const part of text.split(/(\*\*[^*]+\*\*|_[^_]+_|\x60[^\x60]+\x60)/g)) {
+        if (part.startsWith('**') && part.endsWith('**') && part.length>4) block.append(node('strong',part.slice(2,-2)));
+        else if (part.startsWith('_') && part.endsWith('_') && part.length>2) block.append(node('em',part.slice(1,-1)));
+        else if (part.charCodeAt(0)===96 && part.charCodeAt(part.length-1)===96 && part.length>2) block.append(node('code',part.slice(1,-1)));
+        else block.append(document.createTextNode(part));
+      }
+      (group || container).append(block);
+    }
+    return container;
+  }
+  function showEntries(target,skillId = skillFilter) {
+    const list = data.entries.filter(entry => (!skillId || entry.skills.includes(skillId)) &&
+      matches([entry.title,entry.description,...sections.map(([key]) => entry[key]),...skillList().filter(skill => entry.skills.includes(skill.id)).map(skill => skill.name)].join(' '),portfolioSearch))
+      .sort((a,b) => (b.date || new Date(b.created).toISOString().slice(0,10)).localeCompare(a.date || new Date(a.created).toISOString().slice(0,10)) || b.created-a.created);
+    target.replaceChildren();
+    if (!list.length) target.append(node('p',portfolioSearch ? 'Geen overeenkomende activiteiten.' : 'Nog geen activiteiten voor deze selectie.',{className:'empty'}));
+    for (const entry of list) {
+      const card = node('article',null,{className:'entry'});
+      const head = node('div',null,{className:'panelhead'});
+      const actions = node('div',null,{className:'row-actions'});
+      actions.append(btn('Bewerken',() => editEntry(entry)),btn('Verwijderen',() => removeEntry(entry)));
+      head.append(node('h3',entry.title),actions);
+      card.append(head);
+      if (entry.date) card.append(node('div',formatter.format(new Date(entry.date+'T12:00:00')),{className:'file-meta'}));
+      const chips = node('div',null,{className:'chips'});
+      for (const skill of skillList().filter(item => entry.skills.includes(item.id))) chips.append(node('a',skill.name,{href:'#portfolio/'+skill.id}));
+      card.append(chips,richText(entry.description));
+      for (const [key,label] of sections) if (entry[key]) card.append(node('h4',label),richText(entry[key]));
+      if (entry.files.length) {
+        const evidence = node('div',null,{className:'evidence'});
+        evidence.append(node('h4','Bewijsstukken'));
+        for (const item of entry.files.map(lookup).filter(Boolean)) {
+          const row = node('div',null);
+          row.append(btn(fileIcon(item)+' '+item.name,() => preview(item)),btn('Downloaden',() => download(item)));
+          evidence.append(row);
+        }
+        card.append(evidence);
+      }
+      target.append(card);
+    }
+  }
+  function checks(title,options,selected) {
+    const group = node('fieldset',null);
+    group.append(node('legend',title));
+    for (const [id,label] of options) group.append(field(label,node('input',null,{type:'checkbox',value:id,checked:selected.includes(id)})));
+    return group;
+  }
+  const chosen = group => [...group.querySelectorAll('input:checked')].map(input => input.value);
+  function editEntry(entry,defaultSkill) {
+    const form = modal(entry ? 'Portfolio-item bewerken' : 'Nieuw portfolio-item');
+    const title = node('input',null,{value:entry?.title || '',required:true,maxLength:160});
+    const date = node('input',null,{type:'date',value:entry?.date || '',min:'1900-01-01',max:'9999-12-31'});
+    const description = node('textarea',null,{value:entry?.description || '',required:true,rows:6});
+    const toolbar = node('div',null,{className:'editor-toolbar'});
+    const livePreview = node('div',null);
+    const updatePreview = () => livePreview.replaceChildren(richText(description.value));
+    const format = (start,end = '') => {
+      const from = description.selectionStart;
+      const to = description.selectionEnd;
+      description.setRangeText(start+(description.value.slice(from,to) || 'tekst')+end,from,to,'select');
+      description.focus();
+      updatePreview();
+    };
+    toolbar.append(btn('Kop',() => format('\n## ')),btn('Vet',() => format('**','**')),btn('Cursief',() => format('_','_')),btn('Opsomming',() => format('\n- ')),btn('Code',() => format(String.fromCharCode(96),String.fromCharCode(96))));
+    description.oninput = updatePreview;
+    const previewBox = node('details',null);
+    previewBox.append(node('summary','Voorbeeld van opmaak'),livePreview);
+    updatePreview();
+    const skills = checks('Gekoppelde skills (minimaal één)',skillList().map(skill => [skill.id,skill.name]),entry?.skills || (defaultSkill ? [defaultSkill] : []));
+    form.append(field('Titel',title),field('Datum',date),field('Tekstbeschrijving',description),toolbar,previewBox,skills);
+    const optional = sections.map(([id,label]) => [id,field(label,node('textarea',null,{value:entry?.[id] || ''}))]);
+    form.append(...optional.map(([,label]) => label));
+    const existing = checks('Bestaande bewijsstukken',fileList().map(item => [item.id,path(item.id).map(part => part.name).join(' / ')]),entry?.files || []);
+    if (!fileList().length) existing.append(node('p','Er zijn nog geen bestanden om te koppelen.'));
+    const files = node('input',null,{type:'file',multiple:true});
+    const target = select(folderOptions(),'','Uploadmap voor bewijsstukken');
+    form.append(existing,field('Nieuwe bewijsstukken uploaden',files),field('Uploadmap',target));
+    finish(form,'Opslaan',async () => {
+      const next = clone();
+      const linked = chosen(skills);
+      if (!title.value.trim() || !description.value.trim() || !linked.length) throw new Error('Vul een titel en tekstbeschrijving in en kies minstens één skill.');
+      const additions = await prepareFiles([...files.files],target.value,next);
+      const value = {
+        id:entry?.id || uid(),created:entry?.created || stamp(),title:title.value.trim(),date:date.value,
+        description:description.value.trim(),skills:linked,files:[...chosen(existing),...additions.map(([id]) => id)]
+      };
+      for (const [id,label] of optional) value[id] = label.querySelector('textarea').value.trim();
+      if (entry) next.entries = next.entries.map(item => item.id === entry.id ? value : item);
+      else next.entries.push(value);
+      await commit(next,additions);
+      status('Portfolio-item opgeslagen.');
+    });
+  }
+  function removeEntry(entry) {
+    const form = modal('Portfolio-item verwijderen?');
+    form.append(node('p',entry.title+' wordt uit het portfolio verwijderd. De bewijsstukken blijven staan in Mijn bestanden.'));
+    finish(form,'Verwijderen',async () => {
+      const next = clone();
+      next.entries = next.entries.filter(item => item.id !== entry.id);
+      await commit(next);
+      status('Portfolio-item verwijderd.');
+    });
+  }
+  function linkFile(item) {
+    const form = modal('Koppelen aan portfolio');
+    const entries = checks('Portfolio-items',data.entries.map(entry => [entry.id,entry.title]),data.entries.filter(entry => entry.files.includes(item.id)).map(entry => entry.id));
+    if (!data.entries.length) {
+      form.append(node('p','Maak eerst een portfolio-item aan.'),node('a','Naar Mijn portfolio',{href:'#portfolio'}));
+      finish(form);
+      return;
+    }
+    form.append(node('p',item.name),entries);
+    finish(form,'Koppelingen opslaan',async () => {
+      const next = clone();
+      const linked = new Set(chosen(entries));
+      for (const entry of next.entries) {
+        entry.files = entry.files.filter(id => id !== item.id);
+        if (linked.has(entry.id)) entry.files.push(item.id);
+      }
+      await commit(next);
+      status('Koppelingen opgeslagen.');
+    });
+  }
+  renderRoute();
+  run(init);
+})();
 </script>
 </body>
 </html>
